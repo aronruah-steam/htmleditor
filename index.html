@@ -1,0 +1,1516 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTML 編輯器</title>
+<meta name="theme-color" content="#2f6fdb">
+<meta name="description" content="可同時編輯原始碼與所見即所得畫面的 HTML 編輯器">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<script>
+  // PWA 只在網站（http/https）上啟用；直接雙擊開啟本機檔案（file://）時略過，程式照常可用
+  if (/^https?:$/.test(location.protocol)) {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.href = 'manifest.webmanifest';
+    document.head.appendChild(link);
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  }
+</script>
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --border: #d6d9de;
+    --text: #1f2328;
+    --muted: #6a717b;
+    --accent: #2f6fdb;
+    --accent-weak: #e3ecfb;
+    --code-bg: #fbfbfc;
+    --gutter-bg: #f0f1f3;
+    --danger: #c43c3c;
+    --sel: rgba(47, 111, 219, .28);
+    --hl-tag: #116329; --hl-attr: #953800; --hl-val: #0a3069; --hl-punct: #6e7781;
+    --hl-comment: #6e7781; --hl-doctype: #8250df; --hl-entity: #cf222e; --hl-kw: #cf222e;
+    --hl-num: #0550ae; --hl-prop: #0550ae;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17191c;
+      --panel: #212327;
+      --border: #3a3d43;
+      --text: #e6e7e9;
+      --muted: #9aa1aa;
+      --accent: #6b9cf0;
+      --accent-weak: #26344d;
+      --code-bg: #1b1d20;
+      --gutter-bg: #202226;
+      --danger: #e06a6a;
+      --sel: rgba(107, 156, 240, .35);
+      --hl-tag: #7ee787; --hl-attr: #ffa657; --hl-val: #a5d6ff; --hl-punct: #8b949e;
+      --hl-comment: #8b949e; --hl-doctype: #d2a8ff; --hl-entity: #ff7b72; --hl-kw: #ff7b72;
+      --hl-num: #79c0ff; --hl-prop: #79c0ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17191c; --panel: #212327; --border: #3a3d43; --text: #e6e7e9; --muted: #9aa1aa;
+    --accent: #6b9cf0; --accent-weak: #26344d; --code-bg: #1b1d20; --gutter-bg: #202226; --danger: #e06a6a;
+    --sel: rgba(107, 156, 240, .35);
+    --hl-tag: #7ee787; --hl-attr: #ffa657; --hl-val: #a5d6ff; --hl-punct: #8b949e;
+    --hl-comment: #8b949e; --hl-doctype: #d2a8ff; --hl-entity: #ff7b72; --hl-kw: #ff7b72;
+    --hl-num: #79c0ff; --hl-prop: #79c0ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  /* ---------- 頂部列 ---------- */
+  .topbar, .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+    padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 600; margin-right: 8px; white-space: nowrap; }
+  .sep { width: 1px; align-self: stretch; background: var(--border); margin: 2px 6px; }
+  .spacer { flex: 1; }
+  button, select, input[type="number"], input[type="text"], input[type="url"] {
+    font: inherit; color: var(--text); background: var(--panel);
+    border: 1px solid var(--border); border-radius: 6px; height: 30px;
+  }
+  button { padding: 0 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--accent-weak); }
+  button.icon { width: 32px; padding: 0; display: inline-grid; place-items: center; }
+  button.active { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); }
+  button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  select { padding: 0 6px; cursor: pointer; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; border-right: 1px solid var(--border); }
+  .seg button:last-child { border-right: 0; }
+
+  fieldset.toolbar { margin: 0; min-inline-size: 0; border-left: 0; border-right: 0; border-top: 0; }
+  fieldset.toolbar:disabled { opacity: .45; }
+  .color-btn { position: relative; width: 40px; padding: 0 4px; display: inline-flex; align-items: center; gap: 2px; }
+  .color-btn .swatch { display: block; width: 14px; height: 4px; border-radius: 1px; margin-top: 1px; }
+  .color-wrap { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; height: 30px; }
+  .color-wrap button { border: 0; border-radius: 0; height: 28px; }
+  .color-wrap input[type="color"] { width: 22px; height: 28px; border: 0; padding: 0; background: none; cursor: pointer; }
+  .target-hint { color: var(--muted); font-size: 12px; margin-left: 6px; white-space: nowrap; }
+
+  /* ---------- 主要區域 ---------- */
+  main { flex: 1; display: flex; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); }
+  .pane-head {
+    font-size: 12px; color: var(--muted); padding: 4px 10px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px; min-height: 30px;
+  }
+  .pane-head .spacer { flex: 1; }
+  .pane-head select { height: 24px; font-size: 12px; }
+  #codePane { flex: 1 1 50%; }
+  #visualPane, #viewPane { flex: 1 1 50%; }
+  .divider { width: 6px; cursor: col-resize; background: var(--border); flex: none; }
+  .divider:hover { background: var(--accent); }
+
+  .code-wrap { flex: 1; display: flex; min-height: 0; background: var(--code-bg); }
+  #gutter {
+    margin: 0; padding: 10px 8px 10px 10px; text-align: right; color: var(--muted); background: var(--gutter-bg);
+    font: 13px/20px ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace; overflow: hidden;
+    user-select: none; min-width: 44px; border-right: 1px solid var(--border); white-space: pre;
+  }
+  /* 語法上色：上色層 #hl 疊在透明文字的 textarea 後面，兩者的字型與排版必須完全一致 */
+  .editor { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+  .editor > #hl, .editor > #code {
+    position: absolute; top: 0; left: 0; margin: 0; border: 0; padding: 10px 12px;
+    font: 13px/20px ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
+    font-variant-ligatures: none; font-kerning: none; letter-spacing: 0;
+    tab-size: 2; white-space: pre; overflow-wrap: normal; word-break: normal;
+  }
+  .editor.wrap > #hl, .editor.wrap > #code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #hl { overflow: hidden; pointer-events: none; color: var(--text); width: 100%; height: 100%; }
+  #hlInner { will-change: transform; }
+  #code {
+    width: 100%; height: 100%; resize: none; outline: none; overflow: auto;
+    background: transparent; color: transparent; caret-color: var(--text); z-index: 1;
+  }
+  #code::selection { background: var(--sel); color: transparent; }
+  .editor.plain #code { color: var(--text); }
+  .editor.plain #hl { display: none; }
+  #hl .ht { color: var(--hl-tag); }
+  #hl .ha { color: var(--hl-attr); }
+  #hl .hv { color: var(--hl-val); }
+  #hl .hp { color: var(--hl-punct); }
+  #hl .hc { color: var(--hl-comment); font-style: italic; }
+  #hl .hd { color: var(--hl-doctype); }
+  #hl .he { color: var(--hl-entity); }
+  #hl .hk { color: var(--hl-kw); }
+  #hl .hs { color: var(--hl-val); }
+  #hl .hn { color: var(--hl-num); }
+  #hl .hy { color: var(--hl-prop); }
+  .frame-wrap { flex: 1; min-height: 0; overflow: auto; background: #e9ebee; display: flex; justify-content: center; }
+  iframe { border: 0; background: #fff; width: 100%; height: 100%; display: block; }
+  .frame-wrap.device iframe { box-shadow: 0 0 0 1px var(--border), 0 4px 16px rgba(0,0,0,.12); }
+
+  /* 模式切換 */
+  body[data-mode="code"] #visualPane, body[data-mode="code"] #viewPane, body[data-mode="code"] .divider { display: none; }
+  body[data-mode="split"] #viewPane { display: none; }
+  body[data-mode="visual"] #codePane, body[data-mode="visual"] #viewPane, body[data-mode="visual"] .divider { display: none; }
+  body[data-mode="preview"] #codePane, body[data-mode="preview"] #visualPane, body[data-mode="preview"] .divider { display: none; }
+  body.pane-code-active #codePane .pane-head { color: var(--accent); }
+  body.pane-visual-active #visualPane .pane-head { color: var(--accent); }
+
+  /* ---------- 狀態列 ---------- */
+  .statusbar {
+    display: flex; gap: 16px; padding: 3px 10px; font-size: 12px; color: var(--muted);
+    background: var(--panel); border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden;
+  }
+  .statusbar .dirty { color: var(--danger); }
+  #msg { flex: 1; text-align: right; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- 對話框 ---------- */
+  dialog {
+    border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text);
+    padding: 0; width: min(420px, calc(100vw - 32px));
+  }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog form { padding: 16px; display: grid; gap: 10px; }
+  dialog h3 { margin: 0 0 4px; font-size: 16px; }
+  dialog label { display: grid; gap: 4px; font-size: 13px; }
+  dialog label.inline { display: flex; align-items: center; gap: 6px; }
+  dialog input[type="text"], dialog input[type="url"], dialog input[type="number"] { padding: 0 8px; width: 100%; }
+  dialog .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  dialog .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  dialog .hint { font-size: 12px; color: var(--muted); }
+
+  @media (max-width: 760px) {
+    main { flex-direction: column; }
+    .divider { width: auto; height: 6px; cursor: row-resize; }
+    .target-hint { display: none; }
+  }
+</style>
+</head>
+<body data-mode="split">
+
+<!-- ===== 檔案與檢視模式 ===== -->
+<div class="topbar">
+  <span class="brand">HTML 編輯器</span>
+  <button id="btnInstall" hidden title="把編輯器安裝成應用程式，可離線使用">安裝 App</button>
+  <button id="btnNew" title="新增檔案">新增</button>
+  <button id="btnOpen" title="開啟檔案 (Ctrl+O)">開啟</button>
+  <button id="btnSave" title="儲存 (Ctrl+S)">儲存</button>
+  <button id="btnSaveAs" title="另存新檔 (Ctrl+Shift+S)">另存新檔</button>
+  <input type="file" id="fileInput" accept=".html,.htm,text/html" hidden>
+  <div class="sep"></div>
+  <div class="seg" role="group" aria-label="檢視模式">
+    <button data-mode="code" title="只編輯原始碼">原始碼</button>
+    <button data-mode="split" title="左邊原始碼、右邊視覺編輯，即時同步">分割編輯</button>
+    <button data-mode="visual" title="所見即所得編輯">視覺編輯</button>
+    <button data-mode="preview" title="唯讀預覽（會執行頁面中的 JavaScript）">預覽</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="btnFormat" title="整理 HTML 縮排與換行 (Shift+Alt+F)">整理排版</button>
+  <label class="target-hint" title="在視覺編輯區修改後，自動把原始碼整理成整齊的縮排"><input type="checkbox" id="chkAutoFormat" checked> 視覺編輯後自動排版</label>
+  <label class="target-hint"><input type="checkbox" id="chkWrap"> 自動換行</label>
+</div>
+
+<!-- ===== 格式工具列 ===== -->
+<fieldset class="toolbar" id="toolbar">
+  <button class="icon" data-cmd="undo" title="復原 (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+  <button class="icon" data-cmd="redo" title="重做 (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+  <div class="sep"></div>
+
+  <select id="selBlock" title="段落格式">
+    <option value="">段落格式</option>
+    <option value="p">內文段落</option>
+    <option value="h1">標題 1</option>
+    <option value="h2">標題 2</option>
+    <option value="h3">標題 3</option>
+    <option value="h4">標題 4</option>
+    <option value="h5">標題 5</option>
+    <option value="h6">標題 6</option>
+    <option value="blockquote">引用</option>
+    <option value="pre">預先格式化</option>
+    <option value="div">區塊 div</option>
+  </select>
+  <select id="selFont" title="字型">
+    <option value="">字型</option>
+    <option value="'Microsoft JhengHei', 'PingFang TC', sans-serif">微軟正黑體</option>
+    <option value="PMingLiU, 'Songti TC', serif">新細明體</option>
+    <option value="DFKai-SB, BiauKai, 'Kaiti TC', serif">標楷體</option>
+    <option value="'Noto Sans TC', sans-serif">思源黑體</option>
+    <option value="'Noto Serif TC', serif">思源宋體</option>
+    <option value="Arial, Helvetica, sans-serif">Arial</option>
+    <option value="'Times New Roman', Times, serif">Times New Roman</option>
+    <option value="Georgia, serif">Georgia</option>
+    <option value="Verdana, sans-serif">Verdana</option>
+    <option value="'Courier New', monospace">Courier New</option>
+  </select>
+  <select id="selSize" title="字體大小">
+    <option value="">大小</option>
+    <option>10px</option><option>12px</option><option>14px</option><option>16px</option>
+    <option>18px</option><option>20px</option><option>24px</option><option>28px</option>
+    <option>32px</option><option>36px</option><option>48px</option><option>64px</option>
+  </select>
+  <div class="sep"></div>
+
+  <button class="icon" data-cmd="bold" data-state title="粗體 (Ctrl+B)"><b>B</b></button>
+  <button class="icon" data-cmd="italic" data-state title="斜體 (Ctrl+I)"><i style="font-family:Georgia,serif">I</i></button>
+  <button class="icon" data-cmd="underline" data-state title="底線 (Ctrl+U)"><u>U</u></button>
+  <button class="icon" data-cmd="strikeThrough" data-state title="刪除線"><s>S</s></button>
+  <button class="icon" data-cmd="superscript" data-state title="上標">x²</button>
+  <button class="icon" data-cmd="subscript" data-state title="下標">x₂</button>
+
+  <span class="color-wrap" title="字體顏色">
+    <button class="color-btn" id="btnFore" title="套用字體顏色"><b>A</b><span class="swatch" id="swFore"></span></button>
+    <input type="color" id="colFore" value="#d93025" title="選擇字體顏色">
+  </span>
+  <span class="color-wrap" title="醒目提示（背景色）">
+    <button class="color-btn" id="btnBack" title="套用背景顏色"><svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg><span class="swatch" id="swBack"></span></button>
+    <input type="color" id="colBack" value="#fff176" title="選擇背景顏色">
+  </span>
+  <div class="sep"></div>
+
+  <button class="icon" data-cmd="justifyLeft" data-state title="靠左對齊"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg></button>
+  <button class="icon" data-cmd="justifyCenter" data-state title="置中"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M5 18h14"/></svg></button>
+  <button class="icon" data-cmd="justifyRight" data-state title="靠右對齊"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 12h10M6 18h14"/></svg></button>
+  <button class="icon" data-cmd="justifyFull" data-state title="左右對齊"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <div class="sep"></div>
+
+  <button class="icon" data-cmd="insertOrderedList" data-state title="編號清單"><svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4h1v4M4 8h2" stroke-width="1.6"/><path d="M4 14h2l-2 3h2" stroke-width="1.6"/></svg></button>
+  <button class="icon" data-cmd="insertUnorderedList" data-state title="項目符號清單"><svg viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><circle cx="5" cy="6" r="1.2" fill="currentColor"/><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="5" cy="18" r="1.2" fill="currentColor"/></svg></button>
+  <select id="selList" title="編號／符號樣式">
+    <option value="">編號樣式</option>
+    <option value="decimal">1. 2. 3.</option>
+    <option value="decimal-leading-zero">01. 02. 03.</option>
+    <option value="lower-alpha">a. b. c.</option>
+    <option value="upper-alpha">A. B. C.</option>
+    <option value="lower-roman">i. ii. iii.</option>
+    <option value="upper-roman">I. II. III.</option>
+    <option value="cjk-ideographic">一、二、三、</option>
+    <option value="trad-chinese-informal">壹、貳、參、</option>
+    <option value="disc">● 實心圓</option>
+    <option value="circle">○ 空心圓</option>
+    <option value="square">■ 方塊</option>
+  </select>
+  <button class="icon" data-cmd="outdent" title="減少縮排"><svg viewBox="0 0 24 24"><path d="M11 6h9M11 12h9M11 18h9"/><path d="m7 9-3 3 3 3"/></svg></button>
+  <button class="icon" data-cmd="indent" title="增加縮排"><svg viewBox="0 0 24 24"><path d="M11 6h9M11 12h9M11 18h9"/><path d="m4 9 3 3-3 3"/></svg></button>
+  <div class="sep"></div>
+
+  <button class="icon" id="btnLink" title="插入連結 (Ctrl+K)"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
+  <button class="icon" data-cmd="unlink" title="移除連結"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7"/><path d="M3 3l18 18"/></svg></button>
+  <button class="icon" id="btnImage" title="插入圖片"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></button>
+  <button class="icon" id="btnTable" title="插入表格"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg></button>
+  <button class="icon" data-cmd="insertHorizontalRule" title="水平分隔線"><svg viewBox="0 0 24 24"><path d="M3 12h18"/></svg></button>
+  <button class="icon" data-cmd="removeFormat" title="清除格式"><svg viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/><path d="m16 15 5 5m0-5-5 5"/></svg></button>
+  <span class="target-hint" id="targetHint"></span>
+</fieldset>
+
+<!-- ===== 編輯區 ===== -->
+<main id="main">
+  <section class="pane" id="codePane">
+    <div class="pane-head">HTML 原始碼<span class="spacer"></span><span id="cursorPos"></span></div>
+    <div class="code-wrap">
+      <pre id="gutter">1</pre>
+      <div class="editor" id="editor">
+        <div id="hl" aria-hidden="true"><div id="hlInner"></div></div>
+        <textarea id="code" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="HTML 原始碼"></textarea>
+      </div>
+    </div>
+  </section>
+  <div class="divider" id="divider" title="拖曳調整寬度"></div>
+  <section class="pane" id="visualPane">
+    <div class="pane-head">視覺編輯（可直接在此打字）<span class="spacer"></span>腳本已停用以便編輯</div>
+    <div class="frame-wrap"><iframe id="editFrame" sandbox="allow-same-origin" title="視覺編輯區"></iframe></div>
+  </section>
+  <section class="pane" id="viewPane">
+    <div class="pane-head">
+      預覽（唯讀，會執行 JavaScript）<span class="spacer"></span>
+      <label>裝置寬度
+        <select id="selDevice">
+          <option value="">自動</option>
+          <option value="1280">桌機 1280px</option>
+          <option value="768">平板 768px</option>
+          <option value="390">手機 390px</option>
+        </select>
+      </label>
+      <button id="btnRefresh" style="height:24px;font-size:12px">重新整理</button>
+    </div>
+    <div class="frame-wrap" id="viewWrap"><iframe id="viewFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" title="預覽區"></iframe></div>
+  </section>
+</main>
+
+<div class="statusbar">
+  <span id="stFile">未命名.html</span>
+  <span id="stDirty"></span>
+  <span id="stMode"></span>
+  <span id="stCount"></span>
+  <span id="msg"></span>
+</div>
+
+<!-- ===== 通用對話框 ===== -->
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const code = $('#code'), gutter = $('#gutter');
+  const editFrame = $('#editFrame'), viewFrame = $('#viewFrame');
+  const DRAFT_KEY = 'html-editor-draft-v1';
+
+  const TEMPLATE = `<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>新文件</title>
+  <style>
+    body { font-family: 'Microsoft JhengHei', sans-serif; line-height: 1.7; max-width: 860px; margin: 24px auto; padding: 0 16px; }
+  </style>
+</head>
+<body>
+  <h1>文件標題</h1>
+  <p>在這裡開始編寫內容。可以在左邊直接寫 HTML，也可以在右邊像文書軟體一樣打字與排版。</p>
+</body>
+</html>
+`;
+
+  const MODE_NAMES = { code: '原始碼', split: '分割編輯', visual: '視覺編輯', preview: '預覽' };
+  const state = {
+    fileName: '未命名.html',
+    fileHandle: null,
+    dirty: false,
+    mode: 'split',
+    activePane: 'code',      // 工具列作用目標：'code' 或 'visual'
+    lastRange: null,         // 視覺編輯區最後的選取範圍
+  };
+
+  /* ================= 共用工具 ================= */
+  const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const escText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let msgTimer;
+  function message(text) {
+    $('#msg').textContent = text;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(() => { $('#msg').textContent = ''; }, 4000);
+  }
+  function setDirty(v) {
+    state.dirty = v;
+    $('#stDirty').textContent = v ? '● 尚未儲存' : '✓ 已儲存';
+    $('#stDirty').className = v ? 'dirty' : '';
+    document.title = (v ? '● ' : '') + state.fileName + ' - HTML 編輯器';
+  }
+  function setFileName(n) {
+    state.fileName = n;
+    $('#stFile').textContent = n;
+    setDirty(state.dirty);
+  }
+  function safeStorage(fn) { try { return fn(); } catch (e) { return null; } }
+
+  /* ================= 語法上色 ================= */
+  const HL_LIMIT = 1500000; // 超過這個字數就不上色，避免卡頓
+  const escHL = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // 跨行的 token 在每一行各自開關 span，這樣輸出結果可以直接用 '\n' 切成一行一行
+  const span = (cls, s) => s.split('\n').map((part) => (part ? `<span class="${cls}">${escHL(part)}</span>` : '')).join('\n');
+
+  /** 用一個「各群組對應一種顏色」的正規表示式替一段文字上色 */
+  function hlByRegex(src, re, classes) {
+    let out = '', last = 0, m;
+    re.lastIndex = 0;
+    while ((m = re.exec(src))) {
+      if (m[0] === '') { re.lastIndex++; continue; }
+      out += escHL(src.slice(last, m.index));
+      const g = m.findIndex((v, k) => k > 0 && v !== undefined);
+      out += g > 0 ? span(classes[g - 1], m[0]) : escHL(m[0]);
+      last = re.lastIndex;
+    }
+    return out + escHL(src.slice(last));
+  }
+  const JS_RE = /(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[\s\S])*`?)|\b(break|case|catch|class|const|continue|debugger|default|delete|do|else|export|extends|finally|for|function|if|import|in|instanceof|let|new|return|super|switch|this|throw|try|typeof|var|void|while|with|yield|async|await|of|null|undefined|true|false)\b|(\b\d+(?:\.\d+)?\b)/g;
+  const CSS_RE = /(\/\*[\s\S]*?(?:\*\/|$))|("(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?)|(@[\w-]+)|([\w-]+)(?=\s*:[^{};]*(?:;|\}|$))|(#[\da-fA-F]{3,8}\b|\b\d*\.?\d+(?:px|em|rem|vh|vw|vmin|vmax|ms|s|deg|fr|pt)?(?![\w-]))/g;
+  const hlJS = (s) => hlByRegex(s, JS_RE, ['hc', 'hs', 'hk', 'hn']);
+  const hlCSS = (s) => hlByRegex(s, CSS_RE, ['hc', 'hs', 'hk', 'hy', 'hn']);
+
+  /** HTML 上色：逐段掃描，輸出內容必須與原文字元完全一致（只多了 span） */
+  function highlightHTML(src) {
+    const n = src.length;
+    let out = '', i = 0;
+    const tagRe = /<(\/?)([A-Za-z][^\s\/>]*)/y;
+    const attrRe = /(\s+)|("[^"]*"?|'[^']*'?)|(\/?>)|(=)|(\/)|([^\s=\/>"']+)/y;
+    const valRe = /[^\s>"']+/y;
+    const entRe = /&(?:#\d+|#x[\da-fA-F]+|[A-Za-z][A-Za-z\d]*);/y;
+    const textRe = /[<&]/g;
+    while (i < n) {
+      const c = src[i];
+      if (c === '<') {
+        if (src.startsWith('<!--', i)) {
+          let e = src.indexOf('-->', i + 4); e = e < 0 ? n : e + 3;
+          out += span('hc', src.slice(i, e)); i = e; continue;
+        }
+        if (src[i + 1] === '!') {
+          let e = src.indexOf('>', i); e = e < 0 ? n : e + 1;
+          out += span('hd', src.slice(i, e)); i = e; continue;
+        }
+        tagRe.lastIndex = i;
+        const m = tagRe.exec(src);
+        if (!m) { out += '&lt;'; i++; continue; }
+        out += span('hp', '<' + m[1]) + span('ht', m[2]);
+        i = tagRe.lastIndex;
+        let expectValue = false, ended = '', a;
+        while (i < n) {
+          if (expectValue && !/[\s"'>]/.test(src[i])) {
+            valRe.lastIndex = i; const v = valRe.exec(src);
+            if (v) { out += span('hv', v[0]); i = valRe.lastIndex; expectValue = false; continue; }
+          }
+          attrRe.lastIndex = i;
+          if (!(a = attrRe.exec(src))) break;
+          i = attrRe.lastIndex;
+          if (a[1]) { out += escHL(a[1]); continue; }
+          if (a[2]) { out += span('hv', a[2]); expectValue = false; continue; }
+          if (a[3]) { out += span('hp', a[3]); ended = a[3]; break; }
+          if (a[4]) { out += span('hp', '='); expectValue = true; continue; }
+          if (a[5]) { out += span('hp', '/'); continue; }
+          out += span('ha', a[6]); expectValue = false;
+        }
+        const name = m[2].toLowerCase();
+        if (!m[1] && ended === '>' && (name === 'script' || name === 'style')) {
+          const endRe = new RegExp('</' + name, 'ig');
+          endRe.lastIndex = i;
+          const em = endRe.exec(src);
+          const e = em ? em.index : n;
+          out += name === 'script' ? hlJS(src.slice(i, e)) : hlCSS(src.slice(i, e));
+          i = e;
+        }
+        continue;
+      }
+      if (c === '&') {
+        entRe.lastIndex = i;
+        const m = entRe.exec(src);
+        if (m) { out += span('he', m[0]); i = entRe.lastIndex; } else { out += '&amp;'; i++; }
+        continue;
+      }
+      textRe.lastIndex = i;
+      const m = textRe.exec(src);
+      const e = m ? m.index : n;
+      out += escHL(src.slice(i, e));
+      i = e;
+    }
+    return out;
+  }
+
+  /* ================= 程式碼排版整理 ================= */
+  const INDENT = '  ';
+  const VOID_TAGS = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+  const RAW_TAGS = new Set(['script', 'style', 'textarea', 'pre']);
+  const BLOCK_TAGS = new Set(('html head body title meta link base script style noscript template div p h1 h2 h3 h4 h5 h6 ' +
+    'ul ol li dl dt dd table caption colgroup col thead tbody tfoot tr td th section article header footer nav main aside ' +
+    'form fieldset legend blockquote pre hr figure figcaption details summary address iframe video audio canvas select ' +
+    'option optgroup picture source track map svg').split(' '));
+  const P_CLOSERS = new Set(('address article aside blockquote details div dl fieldset figcaption figure footer form ' +
+    'h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul').split(' '));
+  const ASCII_WS = /[ \t\n\r\f]+/g;
+  const trimWS = (s) => s.replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '');
+
+  function tokenizeHTML(src) {
+    const toks = [];
+    const tagRe = /<(\/?)([A-Za-z][^\s\/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/y;
+    let i = 0;
+    while (i < src.length) {
+      if (src.startsWith('<!--', i)) {
+        let e = src.indexOf('-->', i + 4); e = e < 0 ? src.length : e + 3;
+        toks.push({ type: 'comment', text: src.slice(i, e) }); i = e; continue;
+      }
+      if (src[i] === '<' && src[i + 1] === '!') {
+        let e = src.indexOf('>', i); e = e < 0 ? src.length : e + 1;
+        toks.push({ type: 'doctype', text: src.slice(i, e) }); i = e; continue;
+      }
+      if (src[i] === '<') {
+        tagRe.lastIndex = i;
+        const m = tagRe.exec(src);
+        if (m) {
+          const name = m[2].toLowerCase();
+          const selfClose = /\/\s*$/.test(m[3]);
+          toks.push({ type: m[1] ? 'close' : 'open', name, text: m[0], selfClose });
+          i = tagRe.lastIndex;
+          if (!m[1] && RAW_TAGS.has(name) && !selfClose) {
+            const endRe = new RegExp('</' + name + '\\s*>', 'ig');
+            endRe.lastIndex = i;
+            const em = endRe.exec(src);
+            const e = em ? em.index : src.length;
+            toks.push({ type: 'raw', text: src.slice(i, e) });
+            i = e;
+          }
+          continue;
+        }
+      }
+      let e = src.indexOf('<', i + 1);
+      if (e < 0) e = src.length;
+      toks.push({ type: 'text', text: src.slice(i, e) });
+      i = e;
+    }
+    return toks;
+  }
+
+  function buildTree(toks) {
+    const root = { type: 'el', name: '#root', children: [] };
+    const stack = [root];
+    const top = () => stack[stack.length - 1];
+    const cellOrRow = new Set(['td', 'th', 'tr', 'tbody', 'thead', 'tfoot']);
+    for (const t of toks) {
+      if (t.type === 'open') {
+        // HTML 允許省略的結束標籤（例如 <li>、<p>、<td>）在這裡自動關閉
+        for (;;) {
+          const cur = top().name, nm = t.name;
+          if ((cur === 'p' && P_CLOSERS.has(nm)) ||
+              (cur === 'li' && nm === 'li') ||
+              ((cur === 'dt' || cur === 'dd') && (nm === 'dt' || nm === 'dd')) ||
+              ((cur === 'td' || cur === 'th') && cellOrRow.has(nm)) ||
+              (cur === 'tr' && (nm === 'tr' || nm === 'tbody' || nm === 'thead' || nm === 'tfoot')) ||
+              (cur === 'option' && (nm === 'option' || nm === 'optgroup'))) stack.pop();
+          else break;
+        }
+        const node = { type: 'el', name: t.name, open: t.text, close: '', children: [] };
+        top().children.push(node);
+        if (!VOID_TAGS.has(t.name) && !t.selfClose) stack.push(node);
+      } else if (t.type === 'close') {
+        let k = stack.length - 1;
+        while (k > 0 && stack[k].name !== t.name) k--;
+        if (k > 0) { stack[k].close = t.text; stack.length = k; }
+        else top().children.push({ type: 'text', text: t.text, verbatim: true }); // 多出來的結束標籤原樣保留
+      } else {
+        top().children.push(t);
+      }
+    }
+    return root;
+  }
+
+  function isBlockNode(n) {
+    if (n.type === 'comment' || n.type === 'doctype') return true;
+    if (n.type !== 'el') return false;
+    if (n._block === undefined) n._block = BLOCK_TAGS.has(n.name) || n.children.some(isBlockNode);
+    return n._block;
+  }
+  function inlineHTML(n) {
+    if (n.type === 'text') return n.verbatim ? n.text : n.text.replace(ASCII_WS, ' ');
+    if (n.type === 'el') return n.open + n.children.map(inlineHTML).join('') + n.close;
+    return n.text; // comment / raw
+  }
+  function reindentRaw(raw, depth) {
+    const lines = raw.replace(/\t/g, INDENT).split('\n');
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const min = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
+    return lines.map((l) => (l.trim() ? INDENT.repeat(depth) + l.slice(min).replace(/\s+$/, '') : ''));
+  }
+  function renderChildren(children, depth, lines) {
+    let buf = '';
+    const flushBuf = () => {
+      const s = trimWS(buf);
+      if (s) lines.push(INDENT.repeat(depth) + s);
+      buf = '';
+    };
+    for (const c of children) {
+      if (isBlockNode(c)) { flushBuf(); renderBlock(c, depth, lines); }
+      else buf += inlineHTML(c);
+    }
+    flushBuf();
+  }
+  function renderBlock(n, depth, lines) {
+    const ind = INDENT.repeat(depth);
+    if (n.type !== 'el') { lines.push(ind + n.text.trim()); return; }
+    if (VOID_TAGS.has(n.name) || (!n.close && !n.children.length)) { lines.push(ind + n.open + n.close); return; }
+    if (n.name === 'pre' || n.name === 'textarea') {
+      lines.push(ind + n.open + n.children.map((c) => c.text || inlineHTML(c)).join('') + n.close); return;
+    }
+    if (n.name === 'script' || n.name === 'style') {
+      const raw = n.children.map((c) => c.text).join('');
+      if (!raw.trim()) { lines.push(ind + n.open + n.close); return; }
+      lines.push(ind + n.open, ...reindentRaw(raw, depth + 1));
+      if (n.close) lines.push(ind + n.close);
+      return;
+    }
+    if (!n.children.some(isBlockNode)) {
+      lines.push(ind + n.open + trimWS(n.children.map(inlineHTML).join('')) + n.close);
+      return;
+    }
+    lines.push(ind + n.open);
+    // <html> 底下的 <head>、<body> 慣例上不縮排
+    renderChildren(n.children, n.name === 'html' ? depth : depth + 1, lines);
+    if (n.close) lines.push(ind + n.close);
+  }
+  /** 把 HTML 原始碼整理成一致的縮排；不改變內容、屬性與 pre/script/style 內部的文字 */
+  function formatHTML(src) {
+    const lines = [];
+    renderChildren(buildTree(tokenizeHTML(src)).children, 0, lines);
+    return lines.join('\n') + '\n';
+  }
+
+  /* ================= 原始碼編輯區 ================= */
+  /*
+   * 上色層只繪製「畫面上看得到的那幾十行」，大檔案也不會因為排版大量 span 而卡頓。
+   * hlLines 是每一行上色後的 HTML；小檔案每次輸入都完整重新上色，
+   * 大檔案則先把修改的那幾行換成未上色文字，停止輸入 300ms 後再完整上色。
+   */
+  const editorBox = $('#editor'), hl = $('#hl'), hlInner = $('#hlInner');
+  const LINE_H = 20, PAD_TOP = 10, WRAP_LINE_LIMIT = 3000;
+  let hlLines = [''], hlText = '', hlCost = 0, hlTimer = null, paintQueued = false;
+
+  function fullHighlight() {
+    clearTimeout(hlTimer); hlTimer = null;
+    const v = code.value;
+    const t0 = performance.now();
+    hlLines = v.length > HL_LIMIT ? null : highlightHTML(v).split('\n');
+    hlCost = performance.now() - t0;
+    hlText = v;
+    paintHighlight();
+  }
+  function countNL(s, from, to) {
+    let n = 0;
+    for (let i = s.indexOf('\n', from); i !== -1 && i < to; i = s.indexOf('\n', i + 1)) n++;
+    return n;
+  }
+  function updateHighlight() {
+    const v = code.value;
+    if (v === hlText && hlLines) return paintHighlight();
+    if (!hlLines || hlCost < 16) return fullHighlight();
+    // 找出新舊文字的共同開頭與結尾，只替換中間變動的那幾行
+    const old = hlText, min = Math.min(old.length, v.length);
+    let a = 0;
+    while (a < min && old.charCodeAt(a) === v.charCodeAt(a)) a++;
+    let bo = old.length, bn = v.length;
+    while (bo > a && bn > a && old.charCodeAt(bo - 1) === v.charCodeAt(bn - 1)) { bo--; bn--; }
+    const line = countNL(v, 0, a);
+    const oldEnd = line + countNL(old, a, bo), newEnd = line + countNL(v, a, bn);
+    if (newEnd - line > 5000) return fullHighlight(); // 一次貼上大量內容就直接完整上色
+    const s = v.lastIndexOf('\n', a - 1) + 1;
+    let e = v.indexOf('\n', bn); if (e < 0) e = v.length;
+    hlLines.splice(line, oldEnd - line + 1, ...v.slice(s, e).split('\n').map(escHL));
+    hlText = v;
+    paintHighlight();
+    clearTimeout(hlTimer);
+    hlTimer = setTimeout(fullHighlight, 300);
+  }
+  function paintHighlight() {
+    syncHighlightBox();
+    const wrap = editorBox.classList.contains('wrap');
+    const plain = !hlLines || (wrap && hlLines.length > WRAP_LINE_LIMIT);
+    editorBox.classList.toggle('plain', plain);
+    if (plain) { hlInner.innerHTML = ''; return; }
+    if (wrap) {
+      // 自動換行時每行高度不固定，改為整份繪製
+      hlInner.innerHTML = hlLines.join('\n') + '\n ';
+      hlInner.style.transform = `translateY(${-code.scrollTop}px)`;
+      return;
+    }
+    const first = Math.max(0, Math.floor((code.scrollTop - PAD_TOP) / LINE_H) - 5);
+    const count = Math.ceil(code.clientHeight / LINE_H) + 12;
+    hlInner.innerHTML = hlLines.slice(first, first + count).join('\n');
+    hlInner.style.transform = `translate(${-code.scrollLeft}px, ${first * LINE_H - code.scrollTop}px)`;
+  }
+  function queuePaint() {
+    if (paintQueued) return;
+    paintQueued = true;
+    requestAnimationFrame(() => { paintQueued = false; paintHighlight(); });
+  }
+  function syncHighlightBox() {
+    hl.style.width = code.clientWidth + 'px';
+    hl.style.height = code.clientHeight + 'px';
+  }
+  if (window.ResizeObserver) new ResizeObserver(queuePaint).observe(code);
+
+  function updateGutter() {
+    updateHighlight();
+    const lines = code.value.split('\n').length;
+    if (gutter.dataset.n != lines) {
+      let s = '';
+      for (let i = 1; i <= lines; i++) s += i + '\n';
+      gutter.textContent = s;
+      gutter.dataset.n = lines;
+    }
+    gutter.scrollTop = code.scrollTop;
+    $('#stCount').textContent = `${lines} 行・${code.value.length} 字元`;
+  }
+  function updateCursor() {
+    const before = code.value.slice(0, code.selectionStart).split('\n');
+    $('#cursorPos').textContent = `第 ${before.length} 行，第 ${before[before.length - 1].length + 1} 欄`;
+  }
+  code.addEventListener('scroll', () => {
+    gutter.scrollTop = code.scrollTop;
+    paintHighlight();
+  });
+  code.addEventListener('keyup', updateCursor);
+  code.addEventListener('click', updateCursor);
+  code.addEventListener('focus', () => setActivePane('code'));
+
+  let codeTimer, draftTimer;
+  function onCodeChanged() {
+    setDirty(true);
+    updateGutter();
+    updateCursor();
+    clearTimeout(codeTimer);
+    codeTimer = setTimeout(renderFrames, 350);
+    scheduleDraft();
+  }
+  code.addEventListener('input', onCodeChanged);
+
+  function scheduleDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => safeStorage(() =>
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ name: state.fileName, html: code.value, dirty: state.dirty, t: Date.now() }))
+    ), 800);
+  }
+
+  // Tab 鍵插入兩個空白，Shift+Tab 減少縮排
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      codeCmd(e.shiftKey ? 'outdent' : (code.selectionStart === code.selectionEnd ? 'tab' : 'indent'));
+    }
+  });
+
+  /*
+   * 自訂的復原／重做紀錄。
+   * 瀏覽器內建的復原在「程式改寫內容」（整理排版、視覺編輯同步）後會失準，
+   * 而且 Chrome 的 insertText 遇到大量多行文字非常慢，所以全部改由這裡管理。
+   */
+  const history = { undo: [], redo: [], lastT: 0, lastType: '' };
+  const HISTORY_MAX = 300, HISTORY_CHARS = 40e6;
+  const snapshot = () => ({ v: code.value, s: code.selectionStart, e: code.selectionEnd, top: code.scrollTop });
+  function recordUndo(group = false) {
+    const now = Date.now();
+    // group=true：1 秒內連續的同類變更合併成一步
+    if (!(group && history.undo.length && now - history.lastT < 1000)) {
+      const last = history.undo[history.undo.length - 1];
+      if (!last || last.v !== code.value) history.undo.push(snapshot());
+      let total = history.undo.reduce((n, x) => n + x.v.length, 0);
+      while (history.undo.length > HISTORY_MAX || (history.undo.length > 1 && total > HISTORY_CHARS)) {
+        total -= history.undo.shift().v.length;
+      }
+    }
+    history.redo.length = 0;
+    history.lastT = group ? now : 0;
+    if (!group) history.lastType = '';
+  }
+  function applySnapshot(x) {
+    code.value = x.v;
+    code.setSelectionRange(x.s, x.e);
+    code.scrollTop = x.top;
+    history.lastT = 0;
+    onCodeChanged();
+  }
+  function undo() {
+    if (!history.undo.length) { message('沒有可以復原的動作'); return; }
+    history.redo.push(snapshot());
+    applySnapshot(history.undo.pop());
+  }
+  function redo() {
+    if (!history.redo.length) { message('沒有可以重做的動作'); return; }
+    history.undo.push(snapshot());
+    applySnapshot(history.redo.pop());
+  }
+  function clearHistory() { history.undo.length = 0; history.redo.length = 0; history.lastT = 0; }
+
+  // 一般打字：在變更「之前」記錄狀態，連續輸入合併成一步
+  code.addEventListener('beforeinput', (e) => {
+    if (e.inputType === 'historyUndo') { e.preventDefault(); undo(); return; }
+    if (e.inputType === 'historyRedo') { e.preventDefault(); redo(); return; }
+    const type = e.inputType.startsWith('delete') ? 'del' : 'ins';
+    const boundary = type !== history.lastType || e.inputType === 'insertLineBreak' ||
+      e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.data === ' ';
+    recordUndo(!boundary);
+    history.lastT = Date.now();
+    history.lastType = type;
+  });
+  code.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+  });
+
+  /** 取代選取內容並記錄復原點 */
+  function replaceSelection(text, selFrom, selTo) {
+    recordUndo();
+    const start = code.selectionStart;
+    code.setRangeText(text, start, code.selectionEnd, 'end');
+    if (selFrom != null) code.setSelectionRange(start + selFrom, start + selTo);
+    code.focus();
+    onCodeChanged();
+  }
+  /** 將選取範圍擴大到整行 */
+  function selectWholeLines() {
+    const v = code.value;
+    const s = v.lastIndexOf('\n', code.selectionStart - 1) + 1;
+    let e = v.indexOf('\n', code.selectionEnd - (code.selectionEnd > code.selectionStart && v[code.selectionEnd - 1] === '\n' ? 1 : 0));
+    if (e === -1) e = v.length;
+    code.setSelectionRange(s, e);
+    return v.slice(s, e);
+  }
+
+  /* ================= 視覺編輯區（iframe + designMode） ================= */
+  function serializeDoc(doc) {
+    let dt = '';
+    const d = doc.doctype;
+    if (d) {
+      dt = '<!DOCTYPE ' + d.name + (d.publicId ? ` PUBLIC "${d.publicId}"` : '') +
+        (d.systemId ? ` "${d.systemId}"` : '') + '>\n';
+    }
+    // 解析時會移除 <html>、<head>、<body> 之間的換行，這裡補回來讓原始碼較易讀
+    return dt + doc.documentElement.outerHTML
+      .replace(/^(<html[^>]*>)<head/, '$1\n<head')
+      .replace(/<\/head><body/, '</head>\n<body')
+      .replace(/<\/body><\/html>$/, '</body>\n</html>') + '\n';
+  }
+
+  function renderFrames() {
+    clearTimeout(codeTimer);
+    if (state.mode === 'split' || state.mode === 'visual') renderEditFrame();
+    if (state.mode === 'preview') viewFrame.srcdoc = code.value;
+  }
+
+  function renderEditFrame() {
+    let scroll = [0, 0];
+    try { const w = editFrame.contentWindow; scroll = [w.scrollX, w.scrollY]; } catch (e) {}
+    editFrame.onload = () => {
+      setupEditDoc();
+      try { editFrame.contentWindow.scrollTo(scroll[0], scroll[1]); } catch (e) {}
+    };
+    editFrame.srcdoc = code.value;
+  }
+
+  function setupEditDoc() {
+    const doc = editFrame.contentDocument;
+    if (!doc) return;
+    state.lastRange = null;
+    doc.designMode = 'on';
+    try { doc.execCommand('styleWithCSS', false, true); } catch (e) {}
+    try { doc.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) {}
+    doc.addEventListener('input', onVisualInput);
+    doc.addEventListener('focus', () => setActivePane('visual'), true);
+    doc.addEventListener('mousedown', () => setActivePane('visual'));
+    doc.addEventListener('selectionchange', () => {
+      const sel = doc.getSelection();
+      if (sel && sel.rangeCount && doc.body && doc.body.contains(sel.anchorNode)) {
+        state.lastRange = sel.getRangeAt(0).cloneRange();
+      }
+      updateToolbarState();
+    });
+    doc.addEventListener('keydown', handleShortcut);
+  }
+
+  let visualTimer;
+  function onVisualInput() {
+    clearTimeout(visualTimer);
+    visualTimer = setTimeout(syncFromVisual, 200);
+    setDirty(true);
+  }
+  /** 把視覺編輯區的內容寫回原始碼 */
+  function syncFromVisual() {
+    clearTimeout(visualTimer);
+    const doc = editFrame.contentDocument;
+    if (!doc || !doc.documentElement) return;
+    let html = serializeDoc(doc);
+    if ($('#chkAutoFormat').checked) {
+      try { html = formatHTML(html); } catch (e) { /* 排版失敗就保留原樣 */ }
+    }
+    if (html !== code.value) {
+      const top = code.scrollTop;
+      recordUndo(true); // 視覺區連續修改合併成一個復原點
+      code.value = html;
+      code.scrollTop = top;
+      updateGutter();
+      scheduleDraft();
+    }
+  }
+  /** 確保所有尚未同步的變更都已寫回原始碼 */
+  function flush() {
+    if (visualTimer) syncFromVisual();
+    visualTimer = null;
+  }
+
+  function restoreVisualSelection() {
+    const win = editFrame.contentWindow, doc = editFrame.contentDocument;
+    if (!doc) return null;
+    win.focus();
+    const sel = doc.getSelection();
+    if (state.lastRange) {
+      sel.removeAllRanges();
+      sel.addRange(state.lastRange);
+    } else if (!sel.rangeCount && doc.body) {
+      const r = doc.createRange();
+      r.selectNodeContents(doc.body);
+      r.collapse(false);
+      sel.addRange(r);
+    }
+    return doc;
+  }
+
+  function updateToolbarState() {
+    const doc = editFrame.contentDocument;
+    const visual = currentTarget() === 'visual';
+    document.querySelectorAll('[data-state]').forEach((b) => {
+      let on = false;
+      if (visual && doc) { try { on = doc.queryCommandState(b.dataset.cmd); } catch (e) {} }
+      b.classList.toggle('active', on);
+    });
+  }
+
+  /* ================= 指令分派 ================= */
+  function currentTarget() {
+    if (state.mode === 'code') return 'code';
+    if (state.mode === 'visual') return 'visual';
+    if (state.mode === 'split') return state.activePane;
+    return null;
+  }
+  function setActivePane(p) {
+    state.activePane = p;
+    document.body.classList.toggle('pane-code-active', currentTarget() === 'code');
+    document.body.classList.toggle('pane-visual-active', currentTarget() === 'visual');
+    const t = currentTarget();
+    $('#targetHint').textContent = t === 'code' ? '格式將套用到：原始碼（插入 HTML 標籤）'
+      : t === 'visual' ? '格式將套用到：視覺編輯區' : '';
+    updateToolbarState();
+  }
+
+  function cmd(name, value) {
+    const t = currentTarget();
+    if (t === 'visual') visualCmd(name, value);
+    else if (t === 'code') codeCmd(name, value);
+  }
+
+  function visualCmd(name, value) {
+    const doc = restoreVisualSelection();
+    if (!doc) return;
+    const ex = (c, v = null) => { try { return doc.execCommand(c, false, v); } catch (e) { return false; } };
+    // 瀏覽器會把清單塞進標題內（<h1><ol>…），所以標題改由程式直接轉成清單
+    if (['insertOrderedList', 'insertUnorderedList', 'listStyle'].includes(name)) {
+      const anchor = doc.getSelection().anchorNode;
+      const heading = closestEl(anchor, 'h1,h2,h3,h4,h5,h6');
+      if (heading && !closestEl(anchor, 'ol,ul')) {
+        const bullet = name === 'insertUnorderedList' || ['disc', 'circle', 'square'].includes(value);
+        const list = doc.createElement(bullet ? 'ul' : 'ol');
+        const li = doc.createElement('li');
+        while (heading.firstChild) li.appendChild(heading.firstChild);
+        list.appendChild(li);
+        if (name === 'listStyle') list.style.listStyleType = value;
+        heading.replaceWith(list);
+        const r = doc.createRange();
+        r.selectNodeContents(li); r.collapse(false);
+        doc.getSelection().removeAllRanges(); doc.getSelection().addRange(r);
+        state.lastRange = r.cloneRange();
+        syncFromVisual(); setDirty(true); updateToolbarState();
+        return;
+      }
+    }
+    switch (name) {
+      case 'formatBlock': ex('formatBlock', value); break;
+      case 'fontName': ex('fontName', value); break;
+      case 'fontSize': applyFontSize(doc, value); break;
+      case 'foreColor': ex('foreColor', value); break;
+      case 'backColor': if (!ex('hiliteColor', value)) ex('backColor', value); break;
+      case 'listStyle': applyListStyle(doc, value); break;
+      case 'createLink': {
+        const { url, text, blank } = value;
+        const sel = doc.getSelection();
+        if (sel.isCollapsed || text) {
+          ex('insertHTML', `<a href="${escAttr(url)}"${blank ? ' target="_blank" rel="noopener"' : ''}>${escText(text || url)}</a>`);
+        } else {
+          ex('createLink', url);
+          if (blank) {
+            const a = closestEl(doc.getSelection().anchorNode, 'a');
+            if (a) { a.target = '_blank'; a.rel = 'noopener'; }
+          }
+        }
+        break;
+      }
+      case 'insertHTML': ex('insertHTML', value); break;
+      default: ex(name);
+    }
+    syncFromVisual();
+    setDirty(true);
+    updateToolbarState();
+  }
+
+  function closestEl(node, selector) {
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return el ? el.closest(selector) : null;
+  }
+
+  /** 以 px 為單位設定字體大小（execCommand 原生只支援 1~7 級） */
+  function applyFontSize(doc, size) {
+    const existing = new Set(doc.querySelectorAll('font[size="7"]'));
+    doc.execCommand('styleWithCSS', false, false);
+    doc.execCommand('fontSize', false, '7');
+    doc.execCommand('styleWithCSS', false, true);
+    const created = [...doc.querySelectorAll('font[size="7"]')].filter((f) => !existing.has(f));
+    const spans = created.map((f) => {
+      const span = doc.createElement('span');
+      span.style.fontSize = size;
+      if (f.getAttribute('style')) span.style.cssText += ';' + f.getAttribute('style');
+      span.style.fontSize = size;
+      while (f.firstChild) span.appendChild(f.firstChild);
+      f.replaceWith(span);
+      return span;
+    });
+    if (spans.length) {
+      const r = doc.createRange();
+      r.setStartBefore(spans[0]);
+      r.setEndAfter(spans[spans.length - 1]);
+      const sel = doc.getSelection();
+      sel.removeAllRanges(); sel.addRange(r);
+      state.lastRange = r.cloneRange();
+    }
+  }
+
+  /** 設定清單的編號或符號樣式；如果游標不在清單中就先建立清單 */
+  function applyListStyle(doc, type) {
+    const bullet = ['disc', 'circle', 'square'].includes(type);
+    const tag = bullet ? 'ul' : 'ol';
+    const sel = doc.getSelection();
+    let list = closestEl(sel.anchorNode, tag);
+    if (!list) {
+      doc.execCommand(bullet ? 'insertUnorderedList' : 'insertOrderedList', false, null);
+      list = closestEl(doc.getSelection().anchorNode, tag);
+    }
+    if (list) list.style.listStyleType = type;
+  }
+
+  function codeCmd(name, value) {
+    code.focus();
+    const sel = code.value.slice(code.selectionStart, code.selectionEnd);
+    const wrap = (open, close, placeholder = '文字') => {
+      const inner = sel || placeholder;
+      replaceSelection(open + inner + close, open.length, open.length + inner.length);
+    };
+    const insert = (html) => replaceSelection(html);
+    const tags = { bold: 'strong', italic: 'em', underline: 'u', strikeThrough: 's', superscript: 'sup', subscript: 'sub' };
+    const aligns = { justifyLeft: 'left', justifyCenter: 'center', justifyRight: 'right', justifyFull: 'justify' };
+
+    if (tags[name]) return wrap(`<${tags[name]}>`, `</${tags[name]}>`);
+    if (aligns[name]) return wrap(`<p style="text-align: ${aligns[name]};">`, '</p>');
+
+    switch (name) {
+      case 'undo': undo(); break;
+      case 'redo': redo(); break;
+      case 'formatBlock': wrap(`<${value}>`, `</${value}>`); break;
+      case 'fontName': wrap(`<span style="font-family: ${value.replace(/"/g, "'")};">`, '</span>'); break;
+      case 'fontSize': wrap(`<span style="font-size: ${value};">`, '</span>'); break;
+      case 'foreColor': wrap(`<span style="color: ${value};">`, '</span>'); break;
+      case 'backColor': wrap(`<span style="background-color: ${value};">`, '</span>'); break;
+      case 'insertOrderedList':
+      case 'insertUnorderedList':
+      case 'listStyle': {
+        let tag = name === 'insertUnorderedList' ? 'ul' : 'ol';
+        let style = '';
+        if (name === 'listStyle') {
+          if (['disc', 'circle', 'square'].includes(value)) tag = 'ul';
+          style = ` style="list-style-type: ${value};"`;
+        }
+        if (sel) selectWholeLines();
+        const src = code.value.slice(code.selectionStart, code.selectionEnd);
+        const items = (src || '項目一\n項目二\n項目三').split('\n').map((l) => l.trim()).filter(Boolean);
+        insert(`<${tag}${style}>\n` + items.map((l) => `  <li>${l}</li>`).join('\n') + `\n</${tag}>`);
+        break;
+      }
+      case 'tab': insert('  '); break;
+      case 'indent': {
+        const text = selectWholeLines();
+        const out = text.split('\n').map((l) => '  ' + l).join('\n');
+        replaceSelection(out, 0, out.length);
+        break;
+      }
+      case 'outdent': {
+        const text = selectWholeLines();
+        const out = text.split('\n').map((l) => l.replace(/^( {1,2}|\t)/, '')).join('\n');
+        replaceSelection(out, 0, out.length);
+        break;
+      }
+      case 'createLink': {
+        const { url, text, blank } = value;
+        const attrs = `href="${escAttr(url)}"` + (blank ? ' target="_blank" rel="noopener"' : '');
+        if (text) insert(`<a ${attrs}>${escText(text)}</a>`);
+        else wrap(`<a ${attrs}>`, '</a>', '連結文字');
+        break;
+      }
+      case 'unlink':
+        if (sel) replaceSelection(sel.replace(/<\/?a\b[^>]*>/gi, ''));
+        else message('請先在原始碼中選取要移除連結的範圍');
+        break;
+      case 'removeFormat':
+        if (sel) replaceSelection(sel.replace(/<\/?(strong|b|em|i|u|s|strike|sub|sup|span|font|mark)\b[^>]*>/gi, ''));
+        else message('請先在原始碼中選取要清除格式的範圍');
+        break;
+      case 'insertHorizontalRule': insert('<hr>\n'); break;
+      case 'insertHTML': insert(value); break;
+    }
+  }
+
+  /* ================= 工具列事件 ================= */
+  // 用 mousedown 阻止按鈕搶走焦點，才能保留原本的選取範圍
+  document.querySelectorAll('#toolbar button').forEach((b) => {
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+  });
+  document.querySelectorAll('[data-cmd]').forEach((b) => {
+    b.addEventListener('click', () => cmd(b.dataset.cmd));
+  });
+  function bindSelect(id, command) {
+    const s = $(id);
+    s.addEventListener('change', () => {
+      if (!s.value) return;
+      cmd(command, s.value);
+      s.value = '';
+    });
+  }
+  bindSelect('#selBlock', 'formatBlock');
+  bindSelect('#selFont', 'fontName');
+  bindSelect('#selSize', 'fontSize');
+  bindSelect('#selList', 'listStyle');
+
+  function bindColor(btnId, inputId, swatchId, command) {
+    const input = $(inputId), sw = $(swatchId);
+    const paint = () => { sw.style.background = input.value; };
+    paint();
+    $(btnId).addEventListener('click', () => cmd(command, input.value));
+    input.addEventListener('input', paint);
+    input.addEventListener('change', () => { paint(); cmd(command, input.value); });
+  }
+  bindColor('#btnFore', '#colFore', '#swFore', 'foreColor');
+  bindColor('#btnBack', '#colBack', '#swBack', 'backColor');
+
+  /* ================= 對話框 ================= */
+  function openDialog(html, onSubmit) {
+    const dlg = $('#dlg'), form = $('#dlgForm');
+    form.innerHTML = html + '<div class="actions"><button value="cancel" formnovalidate>取消</button><button value="ok" class="primary">確定</button></div>';
+    form.onsubmit = async (e) => {
+      const submitter = e.submitter;
+      if (!submitter || submitter.value !== 'ok') return;
+      e.preventDefault();
+      const ok = await onSubmit(new FormData(form), form);
+      if (ok !== false) dlg.close();
+    };
+    dlg.showModal();
+    const first = form.querySelector('input');
+    if (first) first.focus();
+  }
+
+  $('#btnLink').addEventListener('click', () => {
+    if (!currentTarget()) return;
+    openDialog(`
+      <h3>插入連結</h3>
+      <label>網址<input type="text" name="url" required placeholder="https://example.com"></label>
+      <label>顯示文字（留空則使用目前選取的文字）<input type="text" name="text"></label>
+      <label class="inline"><input type="checkbox" name="blank"> 在新分頁開啟</label>`,
+    (fd) => { cmd('createLink', { url: fd.get('url').trim(), text: fd.get('text').trim(), blank: !!fd.get('blank') }); });
+  });
+
+  $('#btnImage').addEventListener('click', () => {
+    if (!currentTarget()) return;
+    openDialog(`
+      <h3>插入圖片</h3>
+      <label>圖片網址<input type="text" name="url" placeholder="https://… 或 images/photo.jpg"></label>
+      <label>或從電腦選擇圖片（會內嵌於 HTML 中）<input type="file" name="file" accept="image/*"></label>
+      <div class="row">
+        <label>替代文字 alt<input type="text" name="alt" placeholder="圖片說明"></label>
+        <label>寬度（選填）<input type="text" name="width" placeholder="例如 300 或 50%"></label>
+      </div>
+      <p class="hint">提醒：內嵌圖片會讓檔案變大，建議圖片小於 1MB。</p>`,
+    async (fd) => {
+      let src = (fd.get('url') || '').trim();
+      const file = fd.get('file');
+      if (file && file.size) {
+        src = await new Promise((res, rej) => {
+          const r = new FileReader();
+          r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
+        });
+      }
+      if (!src) { message('請輸入圖片網址或選擇檔案'); return false; }
+      const w = (fd.get('width') || '').trim();
+      const wAttr = w ? (/^\d+$/.test(w) ? ` width="${w}"` : ` style="width: ${escAttr(w)};"`) : '';
+      cmd('insertHTML', `<img src="${escAttr(src)}" alt="${escAttr(fd.get('alt') || '')}"${wAttr}>`);
+    });
+  });
+
+  $('#btnTable').addEventListener('click', () => {
+    if (!currentTarget()) return;
+    openDialog(`
+      <h3>插入表格</h3>
+      <div class="row">
+        <label>列數（橫列）<input type="number" name="rows" value="3" min="1" max="50"></label>
+        <label>欄數（直欄）<input type="number" name="cols" value="3" min="1" max="20"></label>
+      </div>
+      <label class="inline"><input type="checkbox" name="head" checked> 第一列為標題列</label>`,
+    (fd) => {
+      const rows = Math.max(1, Math.min(50, +fd.get('rows') || 3));
+      const cols = Math.max(1, Math.min(20, +fd.get('cols') || 3));
+      const cell = 'border: 1px solid #999; padding: 6px 10px;';
+      let h = `<table style="border-collapse: collapse; width: 100%;">\n`;
+      if (fd.get('head')) {
+        h += '  <thead>\n    <tr>' + Array.from({ length: cols }, (_, i) => `<th style="${cell} background: #f0f0f0;">標題${i + 1}</th>`).join('') + '</tr>\n  </thead>\n';
+      }
+      h += '  <tbody>\n';
+      for (let r = 0; r < rows; r++) h += '    <tr>' + `<td style="${cell}">&nbsp;</td>`.repeat(cols) + '</tr>\n';
+      h += '  </tbody>\n</table>\n';
+      cmd('insertHTML', currentTarget() === 'visual' ? h + '<p><br></p>' : h);
+    });
+  });
+
+  /* ================= 檔案操作 ================= */
+  const FILE_TYPES = [{ description: 'HTML 檔案', accept: { 'text/html': ['.html', '.htm'] } }];
+
+  function confirmDiscard() {
+    flush();
+    return !state.dirty || confirm('目前的檔案尚未儲存，確定要放棄變更嗎？');
+  }
+
+  function loadDocument(text, name, handle = null) {
+    clearHistory();
+    code.value = text;
+    state.fileHandle = handle;
+    setFileName(name);
+    setDirty(false);
+    updateGutter();
+    code.scrollTop = 0;
+    code.setSelectionRange(0, 0);
+    updateCursor();
+    renderFrames();
+    scheduleDraft();
+  }
+
+  function newFile() {
+    if (!confirmDiscard()) return;
+    loadDocument(TEMPLATE, '未命名.html');
+    message('已建立新檔案');
+  }
+
+  async function openFile() {
+    if (!confirmDiscard()) return;
+    if (window.showOpenFilePicker) {
+      try {
+        const [h] = await window.showOpenFilePicker({ types: FILE_TYPES });
+        const f = await h.getFile();
+        loadDocument(await f.text(), f.name, h);
+        message('已開啟 ' + f.name);
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        // 其他錯誤（例如在 iframe 內不允許）改用傳統方式
+      }
+    }
+    $('#fileInput').value = '';
+    $('#fileInput').click();
+  }
+  $('#fileInput').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    loadDocument(await f.text(), f.name);
+    message('已開啟 ' + f.name);
+  });
+
+  async function saveFile(saveAs = false) {
+    flush();
+    const text = code.value;
+    if (window.showSaveFilePicker) {
+      try {
+        let h = state.fileHandle;
+        if (!h || saveAs) h = await window.showSaveFilePicker({ suggestedName: state.fileName, types: FILE_TYPES });
+        const w = await h.createWritable();
+        await w.write(text);
+        await w.close();
+        state.fileHandle = h;
+        setFileName(h.name);
+        setDirty(false);
+        scheduleDraft();
+        message('已儲存到 ' + h.name);
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    // 備用方案：下載檔案
+    let name = state.fileName;
+    if (saveAs) {
+      name = prompt('請輸入檔名', state.fileName);
+      if (!name) return;
+      if (!/\.html?$/i.test(name)) name += '.html';
+      setFileName(name);
+    }
+    const blob = new Blob([text], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setDirty(false);
+    scheduleDraft();
+    message('已下載 ' + name + '（瀏覽器不支援直接寫回檔案）');
+  }
+
+  $('#btnNew').addEventListener('click', newFile);
+  $('#btnOpen').addEventListener('click', openFile);
+  $('#btnSave').addEventListener('click', () => saveFile(false));
+  $('#btnSaveAs').addEventListener('click', () => saveFile(true));
+
+  // 拖放檔案開啟
+  window.addEventListener('dragover', (e) => { e.preventDefault(); });
+  window.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (!/\.html?$/i.test(f.name) && f.type !== 'text/html') { message('只能開啟 .html / .htm 檔案'); return; }
+    if (!confirmDiscard()) return;
+    loadDocument(await f.text(), f.name);
+    message('已開啟 ' + f.name);
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    flush();
+    if (state.dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ================= 鍵盤快速鍵 ================= */
+  function handleShortcut(e) {
+    if (e.shiftKey && e.altKey && e.code === 'KeyF') { e.preventDefault(); formatCode(); return; }
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 's') { e.preventDefault(); saveFile(e.shiftKey); }
+    else if (k === 'o') { e.preventDefault(); openFile(); }
+    else if (k === 'k') { e.preventDefault(); $('#btnLink').click(); }
+    else if (e.target === code && ['b', 'i', 'u'].includes(k)) {
+      e.preventDefault();
+      codeCmd({ b: 'bold', i: 'italic', u: 'underline' }[k]);
+    }
+  }
+  document.addEventListener('keydown', handleShortcut);
+
+  /* ================= 檢視模式 ================= */
+  function setMode(m) {
+    flush();
+    state.mode = m;
+    document.body.dataset.mode = m;
+    document.querySelectorAll('.seg [data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+    $('#toolbar').disabled = m === 'preview';
+    $('#stMode').textContent = '模式：' + MODE_NAMES[m];
+    if (m === 'code') state.activePane = 'code';
+    if (m === 'visual') state.activePane = 'visual';
+    setActivePane(state.activePane);
+    renderFrames();
+    safeStorage(() => localStorage.setItem('html-editor-mode', m));
+  }
+  document.querySelectorAll('.seg [data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  $('#btnRefresh').addEventListener('click', () => { viewFrame.srcdoc = code.value; });
+
+  $('#selDevice').addEventListener('change', (e) => {
+    const w = e.target.value, wrap = $('#viewWrap');
+    viewFrame.style.width = w ? w + 'px' : '100%';
+    viewFrame.style.flex = 'none';
+    wrap.classList.toggle('device', !!w);
+  });
+
+  $('#chkWrap').addEventListener('change', (e) => {
+    editorBox.classList.toggle('wrap', e.target.checked);
+    gutter.style.visibility = e.target.checked ? 'hidden' : '';
+    paintHighlight();
+    safeStorage(() => localStorage.setItem('html-editor-wrap', e.target.checked ? '1' : ''));
+  });
+  $('#chkAutoFormat').addEventListener('change', (e) => {
+    safeStorage(() => localStorage.setItem('html-editor-autoformat', e.target.checked ? '1' : '0'));
+  });
+  if (safeStorage(() => localStorage.getItem('html-editor-autoformat')) === '0') $('#chkAutoFormat').checked = false;
+  if (safeStorage(() => localStorage.getItem('html-editor-wrap')) === '1') {
+    $('#chkWrap').checked = true;
+    $('#chkWrap').dispatchEvent(new Event('change'));
+  }
+
+  /** 整理排版：會記錄復原點，所以可以用 Ctrl+Z 復原 */
+  function formatCode() {
+    flush();
+    const before = code.value;
+    let after;
+    try { after = formatHTML(before); } catch (e) { message('排版失敗：' + e.message); return; }
+    if (after === before) { message('程式碼已經是整齊的排版'); return; }
+    // 盡量讓游標停在原本同一行附近
+    const line = countNL(before, 0, code.selectionStart);
+    const top = code.scrollTop;
+    recordUndo();
+    code.value = after;
+    let pos = 0;
+    for (let i = 0; i < line && pos !== -1; i++) pos = after.indexOf('\n', pos) + 1 || -1;
+    if (pos < 0) pos = after.length;
+    code.setSelectionRange(pos, pos);
+    code.scrollTop = top;
+    onCodeChanged();
+    message('已整理排版（可按 Ctrl+Z 復原）');
+  }
+  $('#btnFormat').addEventListener('click', formatCode);
+
+  /* ================= 分隔線拖曳 ================= */
+  (() => {
+    const div = $('#divider'), main = $('#main'), left = $('#codePane');
+    let dragging = false;
+    div.addEventListener('pointerdown', (e) => {
+      dragging = true; div.setPointerCapture(e.pointerId);
+      editFrame.style.pointerEvents = 'none';
+    });
+    div.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const r = main.getBoundingClientRect();
+      const vertical = getComputedStyle(main).flexDirection === 'column';
+      const pct = vertical ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+      left.style.flex = `0 0 ${Math.min(85, Math.max(15, pct * 100))}%`;
+    });
+    const stop = () => { dragging = false; editFrame.style.pointerEvents = ''; };
+    div.addEventListener('pointerup', stop);
+    div.addEventListener('pointercancel', stop);
+  })();
+
+  /* ================= 啟動 ================= */
+  const draft = safeStorage(() => JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'));
+  if (draft && draft.html) {
+    loadDocument(draft.html, draft.name || '未命名.html');
+    setDirty(draft.dirty !== false);
+    message('已還原上次未儲存的草稿');
+  } else {
+    loadDocument(TEMPLATE, '未命名.html');
+  }
+  setMode(safeStorage(() => localStorage.getItem('html-editor-mode')) || 'split');
+
+  /* ================= PWA：安裝按鈕與「用此程式開啟 .html」 ================= */
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    $('#btnInstall').hidden = false;
+  });
+  $('#btnInstall').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null;
+    $('#btnInstall').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => {
+    $('#btnInstall').hidden = true;
+    message('已安裝！之後可以從桌面或開始選單開啟，離線也能使用');
+  });
+  // 安裝後在檔案總管對 .html 按右鍵 →「開啟檔案」→ 選本程式，就會從這裡載入
+  if ('launchQueue' in window) {
+    window.launchQueue.setConsumer(async (params) => {
+      if (!params.files || !params.files.length) return;
+      const handle = params.files[0];
+      const file = await handle.getFile();
+      if (!confirmDiscard()) return;
+      loadDocument(await file.text(), file.name, handle);
+      message('已開啟 ' + file.name);
+    });
+  }
+})();
+</script>
+</body>
+</html>
